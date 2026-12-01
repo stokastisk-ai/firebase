@@ -1,30 +1,42 @@
 // Firestore Security Rules tests (Emulator Suite). Project id uses the `demo-` prefix, so the emulator can never reach production.
-// Run: firebase emulators:exec --only firestore --project demo-enigma "npm --prefix firebase run test:rules"
+// Run: npm test   (firebase emulators:exec --only auth,firestore --project demo-enigma "npm run test:rules")
 import { test, before, beforeEach, after } from "node:test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp, collection, collectionGroup, query, where } from "firebase/firestore";
+import { initializeTestEnvironment, assertFails, assertSucceeds, type RulesTestContext, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
+import {
+  doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp, collection, collectionGroup, query, where,
+  type DocumentData, type Firestore, type WriteBatch,
+} from "firebase/firestore";
 
 const PROJECT = "demo-enigma";
-let env;
-const now = () => Date.now();
-const ts = (ms) => Timestamp.fromMillis(ms);
-const sha = (s) => createHash("sha256").update(s, "utf8").digest("hex");
+if (!PROJECT.startsWith("demo-")) throw new Error("rules tests must only ever target a demo- project");
+let env!: RulesTestEnvironment;
+const now = (): number => Date.now();
+const ts = (ms: number): Timestamp => Timestamp.fromMillis(ms);
+const sha = (s: string): string => createHash("sha256").update(s, "utf8").digest("hex");
 
-const U = { owner: "uOwner", member: "uMember", viewer: "uViewer", outsider: "uOutsider", unverified: "uUnverified", unapproved: "uUnapproved", ownerB: "uOwnerB" };
-const RT = { a: "rtUidA", b: "rtUidB", revoked: "rtUidRevoked", expired: "rtUidExpired", mock: "rtUidMock" };
+const U = { owner: "uOwner", member: "uMember", viewer: "uViewer", outsider: "uOutsider", unverified: "uUnverified", unapproved: "uUnapproved", ownerB: "uOwnerB" } as const;
+const RT = { a: "rtUidA", b: "rtUidB", revoked: "rtUidRevoked", expired: "rtUidExpired", mock: "rtUidMock" } as const;
+type Fields = Record<string, unknown>;
+/** The provider union accepted by rules-unit-testing, derived from its public signature (no direct dependency on @firebase/util). */
+type SignInProvider = NonNullable<NonNullable<Parameters<RulesTestEnvironment["authenticatedContext"]>[1]>["firebase"]>["sign_in_provider"];
 
-function user(uid, verified = true) { return env.authenticatedContext(uid, { email: `${uid}@example.test`, email_verified: verified }).firestore(); }
-function runtime(uid) { return env.authenticatedContext(uid, {}).firestore(); }
+/**
+ * rules-unit-testing types context.firestore() as the COMPAT Firestore; these tests use the modular API, whose functions unwrap a compat
+ * instance (getModularInstance) at runtime. This is the only cast in the file, and it is the documented interop between the two APIs.
+ */
+const modular = (ctx: RulesTestContext): Firestore => ctx.firestore() as unknown as Firestore;
+function user(uid: string, verified = true): Firestore { return modular(env.authenticatedContext(uid, { email: `${uid}@example.test`, email_verified: verified })); }
+function runtime(uid: string): Firestore { return modular(env.authenticatedContext(uid, {})); }
 // a person signing in through one of the supported providers (token shaped like Firebase Auth's)
-function human(uid, { verified = true, provider = "password", email = `${uid}@example.test` } = {}) {
-  return env.authenticatedContext(uid, { email, email_verified: verified, firebase: { sign_in_provider: provider } }).firestore();
+function human(uid: string, { verified = true, provider = "password", email = `${uid}@example.test` }: { verified?: boolean; provider?: SignInProvider; email?: string } = {}): Firestore {
+  return modular(env.authenticatedContext(uid, { email, email_verified: verified, firebase: { sign_in_provider: provider } }));
 }
-const DAY = () => Math.floor(Date.now() / 86400000);
-const selfProfile = (email, over = {}) => ({ email, displayName: "New Person", betaApproved: true, disabled: false, selfService: true, ownedWorkspaces: 0,
+const DAY = (): number => Math.floor(Date.now() / 86400000);
+const selfProfile = (email: string, over: Fields = {}): Fields => ({ email, displayName: "New Person", betaApproved: true, disabled: false, selfService: true, ownedWorkspaces: 0,
   maxWorkspaces: 1, runtimesCreated: 0, maxRuntimes: 3, lastJobAt: null, jobDay: 0, jobsToday: 0, maxJobsPerDay: 100, createdAt: serverTimestamp(), ...over });
-function onboardBatch(db, uid, ws, { slug = `s-${ws.toLowerCase()}`, owned = 1 } = {}) {
+function onboardBatch(db: Firestore, uid: string, ws: string, { slug = `s-${ws.toLowerCase()}`, owned = 1 }: { slug?: string; owned?: number } = {}): WriteBatch {
   const b = writeBatch(db);
   b.set(doc(db, `workspaces/${ws}`), { name: "Personal", slug, createdBy: uid, createdAt: serverTimestamp() });
   b.set(doc(db, `workspaces/${ws}/members/${uid}`), { uid, role: "owner", createdAt: serverTimestamp() });
@@ -33,33 +45,33 @@ function onboardBatch(db, uid, ws, { slug = `s-${ws.toLowerCase()}`, owned = 1 }
   b.update(doc(db, `users/${uid}`), { ownedWorkspaces: owned, lastWorkspaceId: ws });
   return b;
 }
-function runtimeBatch(db, uid, ws, project, rtId, count, { counter = true } = {}) {
+function runtimeBatch(db: Firestore, uid: string, ws: string, project: string, rtId: string, count: number, { counter = true }: { counter?: boolean } = {}): WriteBatch {
   const b = writeBatch(db);
   b.set(doc(db, `workspaces/${ws}/runtimes/${rtId}`), { projectId: project, name: "kaggle", isMock: false, servedModel: null, tp: null, pp: null, maxModelLen: null,
     capabilities: {}, binaryIdentity: {}, lastHeartbeatAt: null, registeredAt: null, disabled: false, activeRunId: null, createdBy: uid, createdAt: serverTimestamp() });
   if (counter) b.update(doc(db, `users/${uid}`), { runtimesCreated: count, lastRuntimeWs: ws, lastRuntimeId: rtId });
   return b;
 }
-const anon = () => env.unauthenticatedContext().firestore();
+const anon = (): Firestore => modular(env.unauthenticatedContext());
 
-async function seed() {
+async function seed(): Promise<void> {
   await env.withSecurityRulesDisabled(async (ctx) => {
-    const db = ctx.firestore();
-    const set = (p, d) => setDoc(doc(db, p), d);
+    const db = modular(ctx);
+    const set = (p: string, d: DocumentData): Promise<void> => setDoc(doc(db, p), d);
     for (const u of [U.owner, U.member, U.viewer, U.outsider, U.unverified, U.ownerB])
       await set(`users/${u}`, { email: `${u}@example.test`, betaApproved: true, disabled: false, ownedWorkspaces: 1, maxWorkspaces: 5, lastJobAt: null });
     await set("workspaces/wsA", { name: "A", slug: "ws-a", createdBy: U.owner, createdAt: ts(now()) });
     await set("workspaces/wsB", { name: "B", slug: "ws-b", createdBy: U.ownerB, createdAt: ts(now()) });
-    for (const [ws, uid, role] of [["wsA", U.owner, "owner"], ["wsA", U.member, "member"], ["wsA", U.viewer, "viewer"], ["wsA", U.unverified, "member"], ["wsA", U.unapproved, "member"], ["wsB", U.ownerB, "owner"]])
-      await set(`workspaces/${ws}/members/${uid}`, { uid, role, createdAt: ts(now()) });
+    const members = [["wsA", U.owner, "owner"], ["wsA", U.member, "member"], ["wsA", U.viewer, "viewer"], ["wsA", U.unverified, "member"], ["wsA", U.unapproved, "member"], ["wsB", U.ownerB, "owner"]] as const;
+    for (const [ws, uid, role] of members) await set(`workspaces/${ws}/members/${uid}`, { uid, role, createdAt: ts(now()) });
     await set("workspaces/wsA/projects/pA", { name: "Default", createdBy: U.owner, createdAt: ts(now()), archivedAt: null });
     await set("workspaces/wsB/projects/pB", { name: "Default", createdBy: U.ownerB, createdAt: ts(now()), archivedAt: null });
-    const rt = (projectId, isMock = false) => ({ projectId, name: "kaggle", isMock, servedModel: null, tp: null, pp: null, maxModelLen: null, capabilities: {}, binaryIdentity: {},
+    const rt = (projectId: string, isMock = false): DocumentData => ({ projectId, name: "kaggle", isMock, servedModel: null, tp: null, pp: null, maxModelLen: null, capabilities: {}, binaryIdentity: {},
       lastHeartbeatAt: null, registeredAt: null, disabled: false, activeRunId: null, createdBy: U.owner, createdAt: ts(now()) });
     await set("workspaces/wsA/runtimes/rtA", rt("pA"));
     await set("workspaces/wsA/runtimes/rtMock", rt("pA", true));
     await set("workspaces/wsB/runtimes/rtB", rt("pB"));
-    const ident = (ws, project, rtId, extra = {}) => ({ workspaceId: ws, projectId: project, runtimeId: rtId, isMock: false, label: "k", createdBy: U.owner, createdAt: ts(now()),
+    const ident = (ws: string, project: string, rtId: string, extra: Fields = {}): DocumentData => ({ workspaceId: ws, projectId: project, runtimeId: rtId, isMock: false, label: "k", createdBy: U.owner, createdAt: ts(now()),
       expiresAt: ts(now() + 86400e3), revoked: false, revokedAt: null, ...extra });
     await set(`runtimeIdentities/${RT.a}`, ident("wsA", "pA", "rtA"));
     await set(`runtimeIdentities/${RT.b}`, ident("wsB", "pB", "rtB"));
@@ -72,8 +84,9 @@ async function seed() {
   });
 }
 
+interface SubmitOpts { ws?: string; conv?: string; runtimeId?: string; projectId?: string; maxTokens?: number; content?: string; jobsToday?: number }
 // a job exactly as the browser submits it, plus its companion writes, in one batch
-function submitBatch(db, uid, jobId, { ws = "wsA", conv = "cA", runtimeId = "rtA", projectId = "pA", maxTokens = 64, content = "hello", jobsToday = 1 } = {}) {
+function submitBatch(db: Firestore, uid: string, jobId: string, { ws = "wsA", conv = "cA", runtimeId = "rtA", projectId = "pA", maxTokens = 64, content = "hello", jobsToday = 1 }: SubmitOpts = {}): WriteBatch {
   const b = writeBatch(db);
   b.set(doc(db, `workspaces/${ws}/jobs/${jobId}`), {
     projectId, conversationId: conv, runtimeId, requestedBy: uid, status: "pending",
@@ -88,9 +101,9 @@ function submitBatch(db, uid, jobId, { ws = "wsA", conv = "cA", runtimeId = "rtA
   return b;
 }
 
-async function seedJob(id, over = {}) {
+async function seedJob(id: string, over: Fields = {}): Promise<void> {
   await env.withSecurityRulesDisabled(async (ctx) => {
-    await setDoc(doc(ctx.firestore(), `workspaces/wsA/jobs/${id}`), {
+    await setDoc(doc(modular(ctx), `workspaces/wsA/jobs/${id}`), {
       projectId: "pA", conversationId: "cA", runtimeId: "rtA", requestedBy: U.member, status: "pending",
       request: { messages: [{ role: "user", content: "hi" }], maxTokens: 16, temperature: 0, model: null },
       attempt: 0, maxAttempts: 2, leaseOwner: null, leaseExpiresAt: null, lastEventSeq: 0, eventCount: 0, textChars: 0, createdAt: ts(now()),
@@ -98,13 +111,14 @@ async function seedJob(id, over = {}) {
       assistantMessageId: null, userMessageId: `u_${id}`, ...over });
   });
 }
-const lease = (s = 30) => ts(now() + s * 1000);
-const claimUpdate = (attempt, owner = "inst-1") => ({ status: "claimed", attempt, leaseOwner: owner, leaseExpiresAt: lease(), claimedAt: serverTimestamp(), firstTokenAt: null });
-function appendBatch(db, jobId, { firstSeq, lastSeq, attempt, owner = "inst-1", prevStatus = "claimed", eventCount, text = "x", firstToken = true }) {
+const lease = (s = 30): Timestamp => ts(now() + s * 1000);
+const claimUpdate = (attempt: number, owner = "inst-1"): Fields => ({ status: "claimed", attempt, leaseOwner: owner, leaseExpiresAt: lease(), claimedAt: serverTimestamp(), firstTokenAt: null });
+interface AppendOpts { firstSeq: number; lastSeq: number; attempt: number; owner?: string; prevStatus?: string; eventCount: number; text?: string; firstToken?: boolean }
+function appendBatch(db: Firestore, jobId: string, { firstSeq, lastSeq, attempt, owner = "inst-1", prevStatus = "claimed", eventCount, text = "x", firstToken = true }: AppendOpts): WriteBatch {
   const b = writeBatch(db);
-  const events = []; for (let s = firstSeq; s <= lastSeq; s++) events.push({ seq: s, kind: "delta", text, chunkCount: 1 });
-  b.set(doc(db, `workspaces/wsA/jobs/${jobId}/events/${firstSeq}`), { firstSeq, lastSeq, attempt, events, receivedAt: serverTimestamp() });
-  const upd = { lastEventSeq: lastSeq, eventCount, textChars: eventCount * text.length, status: prevStatus === "cancel_requested" ? "cancel_requested" : "running", leaseExpiresAt: lease(), leaseOwner: owner };
+  const events: Fields[] = []; for (let s = firstSeq; s <= lastSeq; s++) events.push({ seq: s, kind: "delta", text, chunkCount: 1 });
+  b.set(doc(db, `workspaces/wsA/jobs/${jobId}/events/${String(firstSeq)}`), { firstSeq, lastSeq, attempt, events, receivedAt: serverTimestamp() });
+  const upd: Fields = { lastEventSeq: lastSeq, eventCount, textChars: eventCount * text.length, status: prevStatus === "cancel_requested" ? "cancel_requested" : "running", leaseExpiresAt: lease(), leaseOwner: owner };
   if (firstToken) upd.firstTokenAt = serverTimestamp();
   b.update(doc(db, `workspaces/wsA/jobs/${jobId}`), upd);
   return b;
@@ -114,7 +128,7 @@ before(async () => {
   env = await initializeTestEnvironment({ projectId: PROJECT, firestore: { rules: readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8") } });
 });
 beforeEach(async () => { await env.clearFirestore(); await seed(); });
-after(async () => { await env?.cleanup(); });
+after(async () => { await env.cleanup(); });
 
 // ------------------------------------------------------------------ identity / tenancy
 test("unauthenticated identities are denied everywhere", async () => {
@@ -138,7 +152,7 @@ test("unverified email or unapproved (no beta profile) users are denied despite 
 });
 
 test("a disabled user profile loses access immediately", async () => {
-  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), `users/${U.member}`), { disabled: true }));
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(modular(ctx), `users/${U.member}`), { disabled: true }));
   await assertFails(getDoc(doc(user(U.member), "workspaces/wsA")));
 });
 
@@ -179,7 +193,7 @@ test("onboarding: an approved user creates a workspace atomically; slug squattin
 
 // ------------------------------------------------------------------ runtime identities
 test("only workspace admins bind runtime identities; revocation is one-way", async () => {
-  const mk = (db, by) => setDoc(doc(db, "runtimeIdentities/newRt"), { workspaceId: "wsA", projectId: "pA", runtimeId: "rtA", isMock: false, label: "k2",
+  const mk = (db: Firestore, by: string) => setDoc(doc(db, "runtimeIdentities/newRt"), { workspaceId: "wsA", projectId: "pA", runtimeId: "rtA", isMock: false, label: "k2",
     createdBy: by, createdAt: serverTimestamp(), expiresAt: ts(now() + 30 * 86400e3), revoked: false, revokedAt: null });
   await assertFails(mk(user(U.member), U.member));
   await assertFails(mk(user(U.ownerB), U.ownerB));
@@ -245,7 +259,7 @@ test("claim: past-deadline jobs cannot be claimed; expiry is recorded instead", 
 
 test("stale worker is rejected after its lease expired and the job was re-claimed", async () => {
   await seedJob("j2", { status: "running", attempt: 1, leaseOwner: "inst-1", leaseExpiresAt: ts(now() - 5000), lastEventSeq: 1, eventCount: 1, textChars: 1, claimedAt: ts(now() - 60e3) });
-  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "workspaces/wsA/jobs/j2/events/1"), { firstSeq: 1, lastSeq: 1, attempt: 1, events: [{ seq: 1, kind: "delta", text: "x" }], receivedAt: ts(now()) }));
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(modular(ctx), "workspaces/wsA/jobs/j2/events/1"), { firstSeq: 1, lastSeq: 1, attempt: 1, events: [{ seq: 1, kind: "delta", text: "x" }], receivedAt: ts(now()) }));
   // old worker cannot append with its expired lease
   await assertFails(appendBatch(runtime(RT.a), "j2", { firstSeq: 2, lastSeq: 2, attempt: 1, eventCount: 2, firstToken: false }).commit());
   // a new worker re-claims (attempt 2)
@@ -283,10 +297,10 @@ test("events: contiguous batches accepted; gaps, duplicates, oversize and foreig
 });
 
 // ------------------------------------------------------------------ completion / terminal immutability
-async function runningJob(id, text = "Hello world") {
+async function runningJob(id: string, text = "Hello world"): Promise<void> {
   await seedJob(id, { status: "running", attempt: 1, leaseOwner: "inst-1", leaseExpiresAt: lease(), lastEventSeq: 1, eventCount: 1, textChars: text.length, claimedAt: ts(now()), firstTokenAt: ts(now()) });
 }
-function completeBatch(db, id, { text = "Hello world", hash = sha(text), finalSeq = 1, owner = "inst-1" } = {}) {
+function completeBatch(db: Firestore, id: string, { text = "Hello world", hash = sha(text), finalSeq = 1, owner = "inst-1" }: { text?: string; hash?: string; finalSeq?: number; owner?: string } = {}): WriteBatch {
   const b = writeBatch(db);
   b.set(doc(db, `workspaces/wsA/conversations/cA/messages/a_${id}`), { role: "assistant", content: text, jobId: id, meta: { measured: { e2e_ms: 10 }, runtimeId: "rtA" }, createdAt: serverTimestamp() });
   b.update(doc(db, `workspaces/wsA/jobs/${id}`), { status: "succeeded", finishedAt: serverTimestamp(), leaseExpiresAt: null, assistantMessageId: `a_${id}`, leaseOwner: owner,
@@ -336,7 +350,7 @@ test("fail: retryable re-queues while attempts remain; final failure is terminal
 });
 
 // ------------------------------------------------------------------ telemetry / runs / diagnostics / audit
-const telemetryDoc = (over = {}) => ({ projectId: "pA", runtimeId: "rtA", runId: "runA", batchId: "batch0001", isMock: false, firstAt: ts(now() - 30e3), lastAt: ts(now()),
+const telemetryDoc = (over: Fields = {}): Fields => ({ projectId: "pA", runtimeId: "rtA", runId: "runA", batchId: "batch0001", isMock: false, firstAt: ts(now() - 30e3), lastAt: ts(now()),
   gpu: [{ capturedAt: ts(now()), gpuIndex: 0, utilGpuPct: 50 }], vllm: [], receivedAt: serverTimestamp(), ...over });
 
 test("telemetry: own runtime only, bounded, timestamp-checked, mock-consistent, duplicate batch rejected", async () => {
@@ -408,7 +422,7 @@ test("sign-up: privileged, malformed or oversized profiles are rejected", async 
     { jobsToday: 5 }, { createdAt: ts(now() - 1000) }, { lastWorkspaceId: "wsA" },
   ];
   for (const over of bad) await assertFails(setDoc(doc(db, "users/uEvil"), selfProfile("uEvil@example.test", over)));
-  const missing = selfProfile("uEvil@example.test"); delete missing.maxJobsPerDay;
+  const missing = Object.fromEntries(Object.entries(selfProfile("uEvil@example.test")).filter(([k]) => k !== "maxJobsPerDay"));
   await assertFails(setDoc(doc(db, "users/uEvil"), missing));
 });
 
@@ -483,15 +497,15 @@ test("runtimes: owners create runtimes only with the counter; self-service cap i
 });
 
 test("job admission: per-UTC-day cap is enforced and cannot be self-raised or skipped", async () => {
-  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), `users/${U.member}`), { jobDay: DAY(), jobsToday: 100, maxJobsPerDay: 100 }));
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(modular(ctx), `users/${U.member}`), { jobDay: DAY(), jobsToday: 100, maxJobsPerDay: 100 }));
   await assertFails(submitBatch(user(U.member), U.member, "job-cap-001", { jobsToday: 101 }).commit());
   await assertFails(submitBatch(user(U.member), U.member, "job-cap-002", { jobsToday: 1 }).commit());          // cannot reset within the day
   await assertFails(updateDoc(doc(user(U.member), `users/${U.member}`), { maxJobsPerDay: 1000 }));
-  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), `users/${U.member}`), { jobsToday: 5 }));
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(modular(ctx), `users/${U.member}`), { jobsToday: 5 }));
   await assertFails(submitBatch(user(U.member), U.member, "job-cap-003", { jobsToday: 5 }).commit());          // must count +1
   await assertSucceeds(submitBatch(user(U.member), U.member, "job-cap-004", { jobsToday: 6 }).commit());
   // a new day resets to 1
-  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), `users/${U.owner}`), { jobDay: DAY() - 1, jobsToday: 100 }));
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(modular(ctx), `users/${U.owner}`), { jobDay: DAY() - 1, jobsToday: 100 }));
   await assertSucceeds(submitBatch(user(U.owner), U.owner, "job-cap-005", { jobsToday: 1 }).commit());
 });
 
@@ -517,7 +531,7 @@ test("disabled self-service accounts lose access immediately", async () => {
   const db = human("uNew");
   await assertSucceeds(setDoc(doc(db, "users/uNew"), selfProfile("uNew@example.test")));
   await assertSucceeds(onboardBatch(db, "uNew", "wsMine").commit());
-  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "users/uNew"), { disabled: true }));
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(modular(ctx), "users/uNew"), { disabled: true }));
   await assertFails(getDoc(doc(db, "workspaces/wsMine")));
   await assertFails(updateDoc(doc(db, "users/uNew"), { disabled: false }));
 });

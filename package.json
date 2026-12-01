@@ -3,16 +3,36 @@
   "private": true,
   "type": "module",
   "description": "Authoritative Firestore Security Rules and index manifest for Enigma (Firebase project engima-60fb0, Spark plan).",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
-    "validate": "node scripts/validate-config.mjs",
-    "test:rules": "node --test --test-concurrency=1 tests/rules/*.test.mjs tests/deployment/*.test.mjs",
-    "test": "firebase emulators:exec --only auth,firestore --project demo-enigma \"npm run test:rules\"",
-    "sync:check": "node scripts/sync-enigma-config.mjs --check",
-    "sync:write": "node scripts/sync-enigma-config.mjs --write"
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "build": "tsc -p tsconfig.build.json",
+    "validate": "tsx scripts/validate-config.ts",
+    "scan:secrets": "tsx scripts/scan-secrets.ts",
+    "scan:secrets:staged": "tsx scripts/scan-secrets.ts --staged",
+    "scan:secrets:history": "tsx scripts/scan-secrets.ts --history",
+    "sync:check": "tsx scripts/sync-enigma-config.ts --check",
+    "sync:write": "tsx scripts/sync-enigma-config.ts --write",
+    "audit:queries": "tsx scripts/audit-queries.ts",
+    "verify:production": "tsx scripts/verify-production.ts",
+    "deploy:indexes": "tsx scripts/deploy-indexes.ts",
+    "test:unit": "tsx --test tests/deployment/*.test.ts",
+    "test:rules": "tsx --test --test-concurrency=1 tests/rules/*.test.ts tests/deployment/*.test.ts",
+    "test": "firebase emulators:exec --only auth,firestore --project demo-enigma \"npm run test:rules\""
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@firebase/rules-unit-testing": "6.0.0",
+    "@types/node": "24.19.2",
+    "eslint": "10.15.0",
     "firebase": "13.3.0",
-    "firebase-tools": "15.36.0"
+    "firebase-tools": "15.36.0",
+    "jiti": "2.7.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.73.0"
   }
 }

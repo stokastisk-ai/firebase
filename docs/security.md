@@ -9,3 +9,7 @@
   Private keys (service accounts, OAuth client secrets, refresh tokens, runtime keys) never belong in this repository: `.gitignore` is an
   allowlist and CI scans for credential patterns.
 * Production state is read with the owner's Firebase CLI login on the owner's workstation only (read-only tooling; tokens are never printed).
+* The repository is **public**. CI runs on `pull_request` only (never `pull_request_target`), with `contents: read`, no secrets and
+  `persist-credentials: false`; it scans tracked files and the full history. Production commands exist only as owner-run scripts.
+* Tooling never builds shell command lines: every child process is spawned with `shell: false` and a fixed argument vector
+  (`scripts/lib/exec.ts`). Production inspection issues HTTP GET only, to `engima-60fb0/(default)` only.

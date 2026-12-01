@@ -9,6 +9,9 @@
 !/firestore.indexes.json
 !/package.json
 !/package-lock.json
+!/tsconfig.json
+!/tsconfig.build.json
+!/eslint.config.ts
 !/config-lock.json
 !/scripts/
 !/tests/
@@ -25,6 +28,8 @@ backups/
 diagnostics/
 enigma-diag-attempts/
 coverage/
+dist/
+*.tsbuildinfo
 *-debug.log
 *.log
 .env
