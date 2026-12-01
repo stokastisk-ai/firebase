@@ -1,0 +1,43 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/scan-secrets.mjs
+      - run: npm run validate
+      # Enigma is public: check it out next to this repository at the ref this repository is paired with
+      - id: ref
+        run: echo "ref=$(tr -d '[:space:]' < .github/enigma-ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: stokastisk-ai/enigma
+          ref: ${{ steps.ref.outputs.ref }}
+          path: _enigma
+      - name: rules / index drift against Enigma
+        run: node scripts/sync-enigma-config.mjs --check --enigma _enigma
+      - name: every Enigma query shape has its index in this manifest
+        run: python _enigma/scripts/audit_firestore_indexes.py --manifest firestore.indexes.json
+      - name: Security Rules + config tests (emulator, project demo-enigma)
+        run: npx firebase emulators:exec --only auth,firestore --project demo-enigma "npm run test:rules"

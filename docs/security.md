@@ -1,0 +1,11 @@
+# Security
+
+* **Security Rules are the authorisation layer.** The browser and the Kaggle connector talk to Firestore directly; every read and write is
+  checked by `firestore.rules`. Workspace membership/roles gate human access; `runtimeIdentities/{uid}` binds a runtime identity to exactly one
+  workspace, project and runtime.
+* **Kaggle never holds an admin credential.** The only Kaggle Secret is `ENIGMA_RUNTIME_TOKEN` (`efb1.…`): it signs in a dedicated, revocable
+  Firebase Auth user whose rules allow only its own runtime, runs, telemetry, jobs and diagnostics. No service account or Admin SDK key is used.
+* **The Firebase web config (apiKey, appId, projectId) is public client metadata**, not a secret; access is controlled by rules and Auth.
+  Private keys (service accounts, OAuth client secrets, refresh tokens, runtime keys) never belong in this repository: `.gitignore` is an
+  allowlist and CI scans for credential patterns.
+* Production state is read with the owner's Firebase CLI login on the owner's workstation only (read-only tooling; tokens are never printed).

@@ -1,0 +1,18 @@
+{
+  "name": "stokastisk-ai-firebase",
+  "private": true,
+  "type": "module",
+  "description": "Authoritative Firestore Security Rules and index manifest for Enigma (Firebase project engima-60fb0, Spark plan).",
+  "scripts": {
+    "validate": "node scripts/validate-config.mjs",
+    "test:rules": "node --test --test-concurrency=1 tests/rules/*.test.mjs tests/deployment/*.test.mjs",
+    "test": "firebase emulators:exec --only auth,firestore --project demo-enigma \"npm run test:rules\"",
+    "sync:check": "node scripts/sync-enigma-config.mjs --check",
+    "sync:write": "node scripts/sync-enigma-config.mjs --write"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.3.0",
+    "firebase-tools": "15.36.0"
+  }
+}
