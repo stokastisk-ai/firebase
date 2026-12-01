@@ -1,5 +1,7 @@
 name: validate
 
+# Public repository: runs on pull_request (never pull_request_target), with read-only token permissions and NO secrets. Nothing here deploys
+# or touches production; production checks (npm run verify:production / deploy:indexes) run only on the owner's workstation.
 on:
   pull_request:
   push:
@@ -8,11 +10,19 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # the history secret scan reads every reachable blob
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -25,9 +35,15 @@ jobs:
         with:
           python-version: "3.13"
       - run: npm ci --no-audit --no-fund
-      - run: node scripts/scan-secrets.mjs
+      - name: secret scan (tracked files and full history)
+        run: npm run scan:secrets && npm run scan:secrets:history
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
       - run: npm run validate
-      # Enigma is public: check it out next to this repository at the ref this repository is paired with
+      - name: deployment-tool tests (no emulator, no network)
+        run: npm run test:unit
+      # Enigma is public: check it out next to this repository at the immutable commit this repository is paired with
       - id: ref
         run: echo "ref=$(tr -d '[:space:]' < .github/enigma-ref)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -35,9 +51,10 @@ jobs:
           repository: stokastisk-ai/enigma
           ref: ${{ steps.ref.outputs.ref }}
           path: _enigma
+          persist-credentials: false
       - name: rules / index drift against Enigma
-        run: node scripts/sync-enigma-config.mjs --check --enigma _enigma
+        run: npm run sync:check -- --enigma _enigma
       - name: every Enigma query shape has its index in this manifest
-        run: python _enigma/scripts/audit_firestore_indexes.py --manifest firestore.indexes.json
-      - name: Security Rules + config tests (emulator, project demo-enigma)
-        run: npx firebase emulators:exec --only auth,firestore --project demo-enigma "npm run test:rules"
+        run: npm run audit:queries -- --enigma _enigma
+      - name: Security Rules + deployment-tool tests (emulator, project demo-enigma)
+        run: npm test

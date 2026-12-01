@@ -1,7 +1,7 @@
 # Troubleshooting
 
 ### Dashboard: "Firestore query unavailable. A required database index is missing or still building."
-A query shape has no READY composite index. Run `ENIGMA_DIR=… scripts/verify-production.sh`. Remember that `limitToLast()` is executed with
+A query shape has no READY composite index. Run `npm run verify:production` (and `npm run audit:queries`). Remember that `limitToLast()` is executed with
 every order direction reversed: `orderBy("lastAt")` + `limitToLast` needs `lastAt DESCENDING` (the 2026-11-30 incident on /app, /app/gpus,
 /app/inference). Indexes take minutes to build after a deploy.
 
