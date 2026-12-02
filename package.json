@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Authoritative Firestore Security Rules and index manifest for Enigma (Firebase project engima-60fb0, Spark plan).",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=24.12.0"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
@@ -27,10 +27,12 @@
     "@eslint/js": "10.0.1",
     "@firebase/rules-unit-testing": "6.0.0",
     "@types/node": "24.19.2",
+    "@types/semver": "7.8.0",
     "eslint": "10.15.0",
     "firebase": "13.3.0",
     "firebase-tools": "15.36.0",
     "jiti": "2.7.0",
+    "semver": "7.8.6",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "8.73.0"

@@ -16,7 +16,7 @@ Authoritative Firestore configuration for **Enigma** on Firebase project **`engi
 Firebase-native files (`firebase.json`, `.firebaserc`, `firestore.rules`, `firestore.indexes.json`, `config-lock.json`) stay in the formats the
 Firebase CLI requires. The tooling is TypeScript run with [`tsx`](https://tsx.is) (pinned); `npm run build` also compiles it with `tsc`.
 
-## Commands (Node.js >= 22.13; CI uses Node 24)
+## Commands (Node.js >= 24.12.0, required by the Firebase SDK 13.3.0 and rules-unit-testing 6.0.0; CI tests 24.12.0 and 24)
 
 ```bash
 npm ci                          # reproducible install from package-lock.json

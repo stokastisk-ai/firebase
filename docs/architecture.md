@@ -24,6 +24,7 @@ Kaggle notebook ── enigma_connector ── Stokastisk build 5 / vLLM on 127.
   PRs in both repositories.
 * CI here (`validate.yml`) checks the lock, validates the config, runs the rules tests under the emulator, checks out Enigma at the ref in
   `.github/enigma-ref` (an immutable Enigma commit) and fails on drift, and runs Enigma's query → index audit against this manifest.
-  Move that pin forward only through a reviewed change, and only to an Enigma commit whose `firebase/` copies match this repository
-  (Enigma `main` matches only after stokastisk-ai/enigma#11 is merged).
+  Move that pin forward only through a reviewed change, and only to a CI-passing commit on Enigma `main` whose `firebase/` copies match this
+  repository (currently the merge of stokastisk-ai/enigma#11, `a8914a7`). The pin points one way only: Enigma pins file hashes
+  (`firebase/config-lock.json`), not a commit of this repository, so there is no circular dependency.
 * CI in Enigma checks its copies against its `firebase/config-lock.json`, so neither side can change silently.
