@@ -13,3 +13,11 @@
   `persist-credentials: false`; it scans tracked files and the full history. Production commands exist only as owner-run scripts.
 * Tooling never builds shell command lines: every child process is spawned with `shell: false` and a fixed argument vector
   (`scripts/lib/exec.ts`). Production inspection issues HTTP GET only, to `engima-60fb0/(default)` only.
+
+## Limits of the production setup
+
+* Telemetry, diagnostic, audit and conversation writes are not rate-limited by rules, and the Spark daily quota is shared by the whole project.
+* `disable-user` does not revoke the runtime identities that person created; revoke each one as well.
+* Prompts and replies are stored in Firestore, are not end-to-end encrypted and are not deleted automatically (`prune` is run by the owner).
+* A runtime identity's reports (software identity, topology, results) are self-reported, not attested.
+* Source review and CI emulator results do not prove what is deployed now; `npm run verify:production` (owner) is the check for that.
